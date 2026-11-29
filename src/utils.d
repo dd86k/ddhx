@@ -618,11 +618,43 @@ unittest
         assert(texts(arguments(quoteArgument(s))) == [ s ], s);
 }
 
-/// Parse string as hexadecimal, decimal, or octal.
+/// Parse string as hexadecimal, decimal, octal, or binary.
 /// Params: input = String input.
 /// Returns: Parsed value.
 /// Throws: Exception when empty, ConvException on anything but one number.
 long scan(scope string input)
+{
+    return scanAs!long(input);
+}
+
+/// Parse like scan, but refuse a sign, so a value can use all 64 bits.
+/// Throws: Exception when empty, ConvException on a sign or anything but one number.
+ulong uscan(scope string input)
+{
+    return scanAs!ulong(input);
+}
+
+/// Return value, or throw a ConvException when it is negative.
+long enforceUnsigned(long value)
+{
+    import std.conv : text, ConvException;
+    
+    if (value < 0)
+        throw new ConvException(text(MSG_NEGATIVE_NUMBER, value));
+    return value;
+}
+unittest
+{
+    import std.conv : ConvException;
+    assert(enforceUnsigned(0) == 0);
+    assert(enforceUnsigned(long.max) == long.max);
+    try { cast(void)enforceUnsigned(-1); assert(false); }
+    catch (ConvException) {}
+}
+
+/// Parse input as a T, its prefix picks the base. Implements scan and uscan.
+private
+T scanAs(T)(scope string input)
 {
     import std.conv : parse, ConvException;
     import std.string : strip, startsWith;
@@ -652,9 +684,9 @@ long scan(scope string input)
         digits = digits[1..$];
         radix = 8;
     }
-    // NOTE: Decimal is the only base where negative sign is allowed
+    // NOTE: Only decimal takes a sign, and only when T is signed
     
-    long value = parse!long(digits, radix);
+    T value = parse!T(digits, radix);
     if (digits.length) // parse stops at the first character it can't take
         throw new ConvException(MSG_INVALID_NUMBER ~ input);
     return value;
@@ -690,6 +722,22 @@ long scan(scope string input)
     foreach (string s; [ "0x1000..0x33fff", "0x10zz", "12ab", "0b102", "019", "1 2", "0x" ])
     {
         try { cast(void)scan(s); assert(false, s); }
+        catch (ConvException) {}
+    }
+}
+
+unittest
+{
+    assert(uscan("0")     == 0);
+    assert(uscan("10")    == 10);
+    assert(uscan(" 0x10") == 0x10);
+    assert(uscan("010")   == 8);
+    assert(uscan("0xffffffffffffffff") == ulong.max);
+    assert(uscan("18446744073709551615") == ulong.max);
+    import std.conv : ConvException;
+    foreach (string s; [ "-10", "+10", " -1", "-0x10", "--1", "0x10000000000000000" ])
+    {
+        try { cast(void)uscan(s); assert(false, s); }
         catch (ConvException) {}
     }
 }

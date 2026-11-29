@@ -6,7 +6,7 @@
 module ranges;
 
 import messages;
-import utils : scan;
+import utils : scan, enforceUnsigned;
 
 /// Special values
 enum RangeSentinel {
@@ -50,7 +50,7 @@ Range range(string expr)
     {
         // Assume length-only range expression if separator missing
         r.start = RangeSentinel.cursor;
-        r.end   = scan(expr);
+        r.end   = enforceUnsigned(scan(expr));
         if (r.end == 0)
             throw new Exception(MSG_RANGE_LENGTH_ZERO);
         r.end--;
@@ -67,7 +67,7 @@ Range range(string expr)
     switch (a) {
     case "$": r.start = RangeSentinel.eof; break;
     case ".": r.start = RangeSentinel.cursor; break;
-    default:  r.start = scan(a);
+    default:  r.start = enforceUnsigned(scan(a));
     }
     
     // Process end
@@ -80,11 +80,11 @@ Range range(string expr)
         {
             if (b.length < 2)
                 throw new Exception(MSG_RANGE_MISSING_LENGTH);
-            r.end   = scan(b[1..$]);
+            r.end   = enforceUnsigned(scan(b[1..$]));
             r.flags = RANGE_RELATIVE;
         }
         else
-            r.end = scan(b);
+            r.end = enforceUnsigned(scan(b));
     }
     
     return r;
@@ -98,6 +98,12 @@ unittest
     // Missing end
     try { cast(void)range("0:"); assert(false); } catch (Exception) {}
     try { cast(void)range("0:+"); assert(false); } catch (Exception) {}
+    // Negative numbers would alias the sentinels
+    try { cast(void)range("-1:10"); assert(false); } catch (Exception) {}
+    try { cast(void)range("-2:+10"); assert(false); } catch (Exception) {}
+    try { cast(void)range("0:+-1"); assert(false); } catch (Exception) {}
+    // Past long.max
+    try { cast(void)range("0x8000000000000000:+1"); assert(false); } catch (Exception) {}
     // Missing start
     try { cast(void)range(":$"); assert(false); } catch (Exception) {}
     

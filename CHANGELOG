@@ -19,6 +19,11 @@ Rules:
   (1M edits: 45 ms to instant).
   The old backend remains available with DDHX_BACKEND=piecev4.
 
+// Fixed
+- Ranges and bookmarks refuse negative numbers: "-1:10" was taken as from
+  EOF, and "-2:10" as from the cursor. "goto +-5" and "goto --5" are
+  refused too.
+
 ////////////////////////////////////////////////////////////////////////////////
 // v0.14.1
 

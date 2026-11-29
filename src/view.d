@@ -4411,8 +4411,8 @@ void bookmark_load(Session *session, Argument[] args)
         Bookmark bk;
         try
         {
-            bk.address = scan(straddr);
-            bk.length  = scan(strlent);
+            bk.address = enforceUnsigned(scan(straddr));
+            bk.length  = enforceUnsigned(scan(strlent));
         }
         catch (ConvException e)
         {
@@ -4919,13 +4919,13 @@ void goto_(Session *session, Argument[] args)
         case '+':
             if (off.length <= 1)
                 throw new Exception(MSG_INCOMPLETE_NUMBER);
-            position = scan(off[1..$]);
+            position = enforceUnsigned(scan(off[1..$]));
             absolute = false;
             break;
         case '-':
             if (off.length <= 1)
                 throw new Exception(MSG_INCOMPLETE_NUMBER);
-            position = -scan(off[1..$]);
+            position = -enforceUnsigned(scan(off[1..$]));
             absolute = false;
             break;
         case '%':
@@ -4939,7 +4939,7 @@ void goto_(Session *session, Argument[] args)
             absolute = true;
             break;
         default:
-            position = scan(off);
+            position = enforceUnsigned(scan(off));
             absolute = true;
         }
     }
