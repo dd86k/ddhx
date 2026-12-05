@@ -1616,6 +1616,8 @@ right-aligns the result, padding with spaces to
 characters.
 .BI %\- WIDTH
 left-aligns instead.
+.BI %0 WIDTH
+pads with zeros instead of spaces, and is ignored when left-aligning.
 If the result is already wider than
 .IR WIDTH ,
 no padding is added.
@@ -1624,7 +1626,9 @@ Examples:
 .B %10p
 right-aligns the position in a 10-character field;
 .B %-20f
-left-aligns the filename in 20 characters.
+left-aligns the filename in 20 characters;
+.B %08p
+zero-pads the position to 8 digits.
 .
 .SS File and Size
 .TS

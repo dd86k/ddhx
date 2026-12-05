@@ -77,14 +77,20 @@ int formatStatus(Writer, Session, Selection)(ref Writer writer, const(char)[] fm
             break;
         }
 
-        // Parse optional width: [-][0-9]+
-        bool leftAlign = false;
-        int width = 0;
+        // Parse optional flags and width: [-0]*[0-9]*
+        // NOTE: Like printf, - wins over 0
+        bool leftAlign;
+        bool zeroPad;
+        int width;
 
-        if (i < fmt.length && fmt[i] == '-')
+        for (; i < fmt.length; i++)
         {
-            leftAlign = true;
-            i++;
+            if (fmt[i] == '-')
+                leftAlign = true;
+            else if (fmt[i] == '0')
+                zeroPad = true;
+            else
+                break;
         }
 
         while (i < fmt.length && fmt[i] >= '0' && fmt[i] <= '9')
@@ -112,7 +118,7 @@ int formatStatus(Writer, Session, Selection)(ref Writer writer, const(char)[] fm
             foreach (_; 0 .. pad)
             {
                 if (col >= maxCols) break;
-                writer.put(' ');
+                writer.put(zeroPad ? '0' : ' ');
                 col++;
             }
         }
@@ -680,6 +686,35 @@ unittest
     // Width 0 means no padding
     sw = SliceWriter(buf);
     assert(formatStatus(sw, "%0p", &session, sel, 80) < 80);
+    assert(sliceResult(sw) == "ff");
+}
+
+// Zero flag
+unittest
+{
+    char[128] buf;
+    SliceWriter sw;
+    TestSession session;
+    session.editor = TestEditor(4096, false);
+    session.position_cursor = 255;
+    TestSelection sel;
+
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%08p", &session, sel, 80);
+    assert(sliceResult(sw) == "000000ff");
+
+    // - wins over 0
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%-08p|", &session, sel, 80);
+    assert(sliceResult(sw) == "ff      |");
+
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%0-8p|", &session, sel, 80);
+    assert(sliceResult(sw) == "ff      |");
+
+    // Flag alone, no width
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%0p", &session, sel, 80);
     assert(sliceResult(sw) == "ff");
 }
 

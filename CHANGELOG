@@ -23,6 +23,7 @@ Rules:
   now keeps.
 - Status bar specifiers: %E for endian (LE, BE), %B for the name of the
   bookmark under the cursor.
+- Status bar width takes a 0 flag to zero-pad: "%08p".
 
 // Fixed
 - Ranges and bookmarks refuse negative numbers: "-1:10" was taken as from
