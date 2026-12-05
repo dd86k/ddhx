@@ -691,10 +691,13 @@ Redo the last undone change.
 .
 .SS Bookmark Commands
 .TP
-.BI bookmark\-set " [RANGE]"
+.BI bookmark\-set " [RANGE [NAME]]"
 Add a bookmark over
 .IR RANGE ,
 the active selection, or the cursor element.
+Setting an existing bookmark again with
+.I NAME
+renames it.
 .TP
 .BI bookmark\-unset " [RANGE]"
 Remove bookmarks overlapping
@@ -704,6 +707,12 @@ the active selection, or the cursor element.
 .BI bookmark\-toggle " [RANGE]"
 Set a bookmark, or remove any that overlap the target
 .RB (key: m ).
+.TP
+.BI bookmark\-name " [NAME]"
+Name the bookmark matching the active selection, or the first one covering
+the cursor. Sets a new bookmark if there is none. Without
+.IR NAME ,
+clears the name.
 .TP
 .B bookmark\-next
 Jump to the next bookmark
@@ -1334,7 +1343,7 @@ The
 option loads a file on startup.
 The file is plain text, one bookmark per line, in the form:
 .RS
-.IB ADDRESS " " LENGTH
+.IB ADDRESS " " LENGTH " " \fR[\fPNAME\fR]\fP
 .RE
 .PP
 .I ADDRESS
@@ -1345,13 +1354,17 @@ prefix) or decimal, and
 is decimal. Lines beginning with
 .B #
 are comments. Loaded entries are merged with existing bookmarks.
+.I NAME
+runs to the end of the line and is shown by the
+.B %B
+status specifier.
 .PP
 Example:
 .RS
 .nf
 # ddhx bookmarks
 0x10    4
-0x100   16
+0x100   16      file table
 .fi
 .RE
 .
@@ -1647,6 +1660,8 @@ lb l.
 %m	Writing mode (OVR, INS, DIG, R/O)
 %c	Character set (ascii, cp437, ebcdic037, macroman, latin1, win1252)
 %t	Data type (x8, x16, etc.)
+%E	Endian (LE, BE)
+%B	Name of the bookmark under the cursor, or nothing
 %%	Literal percent sign
 .TE
 .PP

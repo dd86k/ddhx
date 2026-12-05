@@ -332,6 +332,8 @@ immutable Command[] default_commands = [
         0,                          &bookmark_set },
     { "bookmark-unset",             "Remove bookmarks overlapping a range, selection, or cursor",
         0,                          &bookmark_unset },
+    { "bookmark-name",              "Name the bookmark over the selection or cursor",
+        0,                          &bookmark_name },
     { "bookmark-toggle",            "Set a bookmark, or unset any that overlap the target range",
         Key.M,                      &bookmark_toggle },
     { "bookmark-next",              "Jump to the next bookmark",
@@ -4086,6 +4088,7 @@ struct Bookmark
 {
     long address;   /// Start address (inclusive)
     long length;    /// Length in bytes (>= 1)
+    string name;    /// Name shown by the %B status specifier, or null
 }
 
 // Get a bookmark by range, assumed from the session:
@@ -4106,7 +4109,8 @@ Bookmark bookmark_range(Session *session, Argument[] args)
     return Bookmark(session.position_cursor, size_of(session.rc.data_type));
 }
 
-// Sorted insert by address. Skip exact duplicates (same address+length).
+// Sorted insert by address. An exact duplicate (same address+length) only
+// takes the new name, if any.
 void bookmark_insert(Session *session, Bookmark b)
 {
     // Could have used sorter but this is by address, *this* is the sorter
@@ -4118,7 +4122,11 @@ void bookmark_insert(Session *session, Bookmark b)
     if (i < session.bookmarks.length &&
         session.bookmarks[i].address == b.address &&
         session.bookmarks[i].length  == b.length)
+    {
+        if (b.name.length)
+            session.bookmarks[i].name = b.name;
         return;
+    }
 
     session.bookmarks.insertInPlace(i, b);
 }
@@ -4203,10 +4211,12 @@ unittest
     assert(session.bookmarks.length == 6);
 }
 
-// Add a bookmark covering args/selection/cursor.
+// Add a bookmark covering args/selection/cursor, named by the second argument.
 void bookmark_set(Session *session, Argument[] args)
 {
     Bookmark bk = bookmark_range(session, args);
+    if (args.length > 1)
+        bk.name = args[1].text;
     if (bk.length <= 0)
         throw new Exception(MSG_BOOKMARK_LENGTH_MUST_BE_POSITIVE);
 
@@ -4214,6 +4224,69 @@ void bookmark_set(Session *session, Argument[] args)
     g_status |= UVIEW | USTATUS;
     message("Bookmark set at %s (%d byte%s)", address_text(session, bk.address),
         bk.length, bk.length == 1 ? "" : "s");
+}
+
+// Name the bookmark matching the selection, or the first one covering the
+// cursor, setting a new one if there is none. No argument clears the name.
+void bookmark_name(Session *session, Argument[] args)
+{
+    string name = args.length > 0 ? args[0].text : null;
+
+    Bookmark bk = bookmark_range(session, null);
+    if (bk.length <= 0)
+        throw new Exception(MSG_BOOKMARK_LENGTH_MUST_BE_POSITIVE);
+    bool selected = selection(session).length > 0;
+
+    foreach (ref Bookmark b; session.bookmarks)
+    {
+        if (b.address > bk.address) // sorted: rest is past us
+            break;
+        bool hit = selected ?
+            b.address == bk.address && b.length == bk.length :
+            bk.address < b.address + b.length;
+        if (hit == false)
+            continue;
+        b.name = name;
+        g_status |= USTATUS;
+        message("Bookmark at %s %s", address_text(session, b.address),
+            name.length ? "named" : "unnamed");
+        return;
+    }
+
+    if (name.length == 0)
+        throw new Exception(MSG_BOOKMARK_NOTHING_TO_UNNAME);
+
+    bk.name = name;
+    bookmark_insert(session, bk);
+    g_status |= UVIEW | USTATUS;
+    message("Bookmark set at %s (%d byte%s)", address_text(session, bk.address),
+        bk.length, bk.length == 1 ? "" : "s");
+}
+// Naming renames the first bookmark covering the cursor, else sets one there.
+// No name clears it.
+unittest
+{
+    import ddhx.editor.dummy : DummyDocumentEditor;
+
+    Session session;
+    session.editor = new DummyDocumentEditor(new immutable(ubyte)[64]);
+    session.bookmarks = [ Bookmark(0, 32), Bookmark(4, 4) ];
+
+    session.position_cursor = 5;
+    bookmark_name(&session, [ Argument("header") ]);
+    assert(session.bookmarks == [ Bookmark(0, 32, "header"), Bookmark(4, 4) ]);
+
+    session.position_cursor = 40;
+    bookmark_name(&session, [ Argument("table") ]);
+    assert(session.bookmarks == [ Bookmark(0, 32, "header"), Bookmark(4, 4), Bookmark(40, 1, "table") ]);
+
+    // No argument clears, and refuses when there is nothing to clear
+    bookmark_name(&session, null);
+    assert(session.bookmarks[2].name is null);
+    session.position_cursor = 50;
+    try { bookmark_name(&session, null); assert(false); }
+    catch (Exception) {}
+    assert(session.bookmarks.length == 3);
 }
 
 // True if any bookmark overlaps [start, start+length).
@@ -4338,7 +4411,7 @@ void bookmark_clear(Session *session, Argument[] args)
     session.bookmarks = null;
 }
 
-// Save bookmarks to a text file: one bookmark per line as "0xADDR LENGTH".
+// Save bookmarks to a text file: one bookmark per line as "0xADDR LENGTH [NAME]".
 // Lines starting with '#' and blank lines are ignored on load.
 void bookmark_save(Session *session, Argument[] args)
 {
@@ -4350,7 +4423,12 @@ void bookmark_save(Session *session, Argument[] args)
     File f = File(path, "w"); // Overwrite
     f.writeln("# ddhx bookmarks");
     foreach (ref Bookmark b; session.bookmarks)
-        f.writefln("0x%x\t%d", b.address, b.length);
+    {
+        if (b.name.length)
+            f.writefln("0x%x\t%d\t%s", b.address, b.length, b.name);
+        else
+            f.writefln("0x%x\t%d", b.address, b.length);
+    }
     f.close();
 
     message("Bookmarks saved");
@@ -4377,7 +4455,7 @@ unittest
 
 // Load bookmarks from a file produced by bookmark-save (or compatible).
 // Each non-comment line: "<address> <length>", both numbers as scan() reads
-// them (0x hex, 0b binary, 0 octal, or decimal), then an optional note.
+// them (0x hex, 0b binary, 0 octal, or decimal), then an optional name.
 // Loaded entries are merged with existing ones.
 void bookmark_load(Session *session, Argument[] args)
 {
@@ -4397,18 +4475,23 @@ void bookmark_load(Session *session, Argument[] args)
             continue;
 
         // std.array.split uses appender thus is GC-bound
-        // Right now, bookmarks only use integers, so no string copies needed
         ptrdiff_t sepi = indexOfSpace(line);
         if (sepi <= 0)
             throw new Exception(text(MSG_BOOKMARK_LINE_PREFIX, lineno, ": expected '<address> <length>'"));
         
         string straddr = line[0..sepi];
         string strlent = stripLeft(line[sepi..$]);
-        ptrdiff_t endi = indexOfSpace(strlent); // Text after the length is a note
+        ptrdiff_t endi = indexOfSpace(strlent);
+        string name;
         if (endi > 0)
+        {
+            name = strlent[endi..$].stripLeft;
             strlent = strlent[0..endi];
+        }
 
         Bookmark bk;
+        if (name.length)
+            bk.name = name.idup; // byLine reuses its buffer
         try
         {
             bk.address = enforceUnsigned(scan(straddr));
@@ -4428,7 +4511,7 @@ void bookmark_load(Session *session, Argument[] args)
     g_status |= UVIEW | USTATUS;
     message("Bookmarks loaded");
 }
-// Bookmark files take any scan() number, refuse text glued to one, and skip notes.
+// Bookmark files take any scan() number, refuse text glued to one, and keep names.
 unittest
 {
     import std.file : remove, tempDir, write;
@@ -4443,7 +4526,14 @@ unittest
 
     write(path, "# ddhx bookmarks\n0x10\t0x4\n32 2 header\n");
     bookmark_load(&session, [ Argument(path) ]);
-    assert(session.bookmarks == [ Bookmark(0x10, 4), Bookmark(32, 2) ]);
+    assert(session.bookmarks == [ Bookmark(0x10, 4), Bookmark(32, 2, "header") ]);
+
+    // Names survive a save and load, spaces included
+    session.bookmarks[0].name = "magic number";
+    bookmark_save(&session, [ Argument(path) ]);
+    session.bookmarks = null;
+    bookmark_load(&session, [ Argument(path) ]);
+    assert(session.bookmarks == [ Bookmark(0x10, 4, "magic number"), Bookmark(32, 2, "header") ]);
 
     write(path, "0x10\t4abc\n");
     try { bookmark_load(&session, [ Argument(path) ]); assert(false); }

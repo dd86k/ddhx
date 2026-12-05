@@ -10,6 +10,7 @@
 module status;
 
 import std.format : sformat;
+import std.system : Endian;
 import os.path : displayName;
 
 import ddhx.formatting;
@@ -222,12 +223,31 @@ private const(char)[] resolveSpecifier(Session, Selection)(const(char)[] fmt, re
     case 't': // data type
         return dataTypeToString(session.rc.data_type);
 
+    case 'E': // endian
+        return session.rc.endian == Endian.littleEndian ? "LE" : "BE";
+
+    case 'B': // name of the bookmark under the cursor
+        return bookmarkName(session.bookmarks, session.position_cursor);
+
     default:
         // Unknown specifier: pass through literally
         tmpbuf[0] = '%';
         tmpbuf[1] = c;
         return cast(const(char)[])tmpbuf[0 .. 2];
     }
+}
+
+/// Name of the first named bookmark covering pos in an address-sorted list, or "".
+private string bookmarkName(Bookmark)(const(Bookmark)[] bookmarks, long pos)
+{
+    foreach (ref const(Bookmark) b; bookmarks)
+    {
+        if (b.address > pos) // sorted: rest is past us
+            break;
+        if (b.name.length && pos < b.address + b.length)
+            return b.name;
+    }
+    return "";
 }
 
 private const(char)[] humanSize(char[] buf, long size)
@@ -283,12 +303,20 @@ version(unittest)
         DataType data_type = DataType(BaseType.u8, Format.hex);
         immutable(Charset)* charset = &ASCII;
         WritingMode writemode = WritingMode.overwrite;
+        Endian endian = Endian.littleEndian;
+    }
+
+    private struct TestBookmark
+    {
+        long address, length;
+        string name;
     }
 
     private struct TestSession
     {
         TestRC rc;
         TestEditor editor;
+        TestBookmark[] bookmarks;
         string target;
         long position_cursor;
     }
@@ -478,6 +506,46 @@ unittest
     sw = SliceWriter(buf);
     formatStatus(sw, "%t", &session, sel, 80);
     assert(sliceResult(sw) == "x8");
+
+    // %E - endian
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%E", &session, sel, 80);
+    assert(sliceResult(sw) == "LE");
+
+    session.rc.endian = Endian.bigEndian;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%E", &session, sel, 80);
+    assert(sliceResult(sw) == "BE");
+}
+
+// Bookmark name under the cursor
+unittest
+{
+    char[128] buf;
+    SliceWriter sw;
+    TestSession session;
+    session.editor = TestEditor(100, false);
+    session.bookmarks = [
+        TestBookmark(0, 32, "header"),
+        TestBookmark(4, 4, null),
+        TestBookmark(40, 8, "table"),
+    ];
+    TestSelection sel;
+
+    session.position_cursor = 5; // unnamed inner bookmark, outer one named
+    sw = SliceWriter(buf);
+    formatStatus(sw, "[%B]", &session, sel, 80);
+    assert(sliceResult(sw) == "[header]");
+
+    session.position_cursor = 47;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "[%B]", &session, sel, 80);
+    assert(sliceResult(sw) == "[table]");
+
+    session.position_cursor = 32; // past the end of the first one
+    sw = SliceWriter(buf);
+    formatStatus(sw, "[%B]", &session, sel, 80);
+    assert(sliceResult(sw) == "[]");
 }
 
 // Selection specifiers

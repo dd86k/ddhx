@@ -18,6 +18,11 @@ Rules:
   editing after an undo no longer slows down with a long history
   (1M edits: 45 ms to instant).
   The old backend remains available with DDHX_BACKEND=piecev4.
+- Bookmarks can be named: "bookmark-name NAME", "bookmark-set RANGE NAME",
+  and as the text after the length in bookmark files, which bookmark-save
+  now keeps.
+- Status bar specifiers: %E for endian (LE, BE), %B for the name of the
+  bookmark under the cursor.
 
 // Fixed
 - Ranges and bookmarks refuse negative numbers: "-1:10" was taken as from
