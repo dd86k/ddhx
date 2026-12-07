@@ -23,6 +23,8 @@ Rules:
   now keeps.
 - Status bar specifiers: %E for endian (LE, BE), %B for the name of the
   bookmark under the cursor.
+- Status bar specifier %O: endian at the cursor, for hosts that give fields
+  their own order (LE[BE]). Same as %E in ddhx.
 - Status bar width takes a 0 flag to zero-pad: "%08p".
 
 // Fixed

@@ -230,7 +230,16 @@ private const(char)[] resolveSpecifier(Session, Selection)(const(char)[] fmt, re
         return dataTypeToString(session.rc.data_type);
 
     case 'E': // endian
-        return session.rc.endian == Endian.littleEndian ? "LE" : "BE";
+        return endianName(session.rc.endian);
+
+    case 'O': // endian at the cursor, the field's in brackets when it differs
+        static if (__traits(hasMember, Session, "field_endian"))
+        {
+            Endian field = void;
+            if (session.field_endian(field) && field != session.rc.endian)
+                return sformat(tmpbuf, "%s[%s]", endianName(session.rc.endian), endianName(field));
+        }
+        return endianName(session.rc.endian);
 
     case 'B': // name of the bookmark under the cursor
         return bookmarkName(session.bookmarks, session.position_cursor);
@@ -241,6 +250,12 @@ private const(char)[] resolveSpecifier(Session, Selection)(const(char)[] fmt, re
         tmpbuf[1] = c;
         return cast(const(char)[])tmpbuf[0 .. 2];
     }
+}
+
+/// "LE" or "BE".
+private string endianName(Endian endian)
+{
+    return endian == Endian.littleEndian ? "LE" : "BE";
 }
 
 /// Name of the first named bookmark covering pos in an address-sorted list, or "".
@@ -522,6 +537,61 @@ unittest
     sw = SliceWriter(buf);
     formatStatus(sw, "%E", &session, sel, 80);
     assert(sliceResult(sw) == "BE");
+}
+
+// %O - endian at the cursor
+unittest
+{
+    // Session giving the cursor a field order, like a structure overlay
+    static struct FieldSession
+    {
+        TestRC rc;
+        TestEditor editor;
+        TestBookmark[] bookmarks;
+        string target;
+        long position_cursor;
+        bool inField;
+        Endian order;
+
+        bool field_endian(out Endian endian)
+        {
+            endian = order;
+            return inField;
+        }
+    }
+
+    char[128] buf;
+    SliceWriter sw;
+    TestSelection sel;
+
+    // No hook: same as %E
+    TestSession plain;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%O", &plain, sel, 80);
+    assert(sliceResult(sw) == "LE");
+
+    FieldSession session;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%O", &session, sel, 80);
+    assert(sliceResult(sw) == "LE");
+
+    // Field agrees with the document
+    session.inField = true;
+    session.order = Endian.littleEndian;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%O", &session, sel, 80);
+    assert(sliceResult(sw) == "LE");
+
+    session.order = Endian.bigEndian;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%O", &session, sel, 80);
+    assert(sliceResult(sw) == "LE[BE]");
+
+    session.rc.endian = Endian.bigEndian;
+    session.order = Endian.littleEndian;
+    sw = SliceWriter(buf);
+    formatStatus(sw, "%-8O|", &session, sel, 80);
+    assert(sliceResult(sw) == "BE[LE]  |");
 }
 
 // Bookmark name under the cursor
